@@ -1,10 +1,10 @@
 # llm-gateway
 
-**A self-hosted chat API gateway in Go, with tenant keys, streaming, request limits and a built-in playground.**
+A Go service that forwards text chat requests to an OpenAI-compatible upstream. It authenticates applications with separate keys, limits requests per tenant, and exports token and latency metrics to Prometheus.
 
-Keep upstream credentials on the server, give each application its own key, and route text chat through one observable endpoint. Run the local demo without an account or connect an OpenAI-compatible upstream.
+The binary includes a browser playground and a local mock provider. Upstream credentials stay on the server.
 
-<img src="docs/playground.png" alt="Gateway playground showing a streamed mock response" width="480">
+<img src="docs/playground.jpg" alt="Gateway playground showing a streamed mock response" width="960">
 
 ## Try it
 
@@ -56,21 +56,7 @@ go run ./cmd/gateway
 
 Enter `TENANT_KEY` in the playground or pass `Authorization: Bearer <tenant-key>` in your client. The upstream key stays on the server. Compatible mode refuses to start without valid tenant configuration. `.env.example` documents the settings; the binary does not load `.env` files automatically.
 
-The included Compose stack is a fixed, zero-configuration mock demo. For a live Compose deployment, explicitly pass the upstream and tenant variables in `gateway.environment`; `127.0.0.1` inside its container refers to that container, not the host.
-
-## What it handles
-
-- Text chat completions, JSON and server-sent events.
-- Tenant bearer keys with independent request and concurrency limits.
-- Authenticated per-tenant token totals, completion outcomes and remaining quota.
-- Model allowlist, strict request validation and a 1 MiB request body limit.
-- Cancellation propagated upstream and a deadline covering the whole request.
-- Upstream redirects refused to prevent credential forwarding.
-- Bounded upstream JSON responses and stream event sizes.
-- Consistent error envelopes, request IDs and structured logs without prompt bodies or keys.
-- Liveness, readiness, graceful shutdown and container health checks.
-- Prometheus request, latency, token, concurrency and streaming metrics.
-- A responsive playground embedded in the binary, without third-party assets.
+Compose starts the mock provider. To connect a live upstream, pass the upstream and tenant variables in `gateway.environment`; `127.0.0.1` inside its container refers to that container, not the host.
 
 ## API
 
@@ -84,7 +70,7 @@ The included Compose stack is a fixed, zero-configuration mock demo. For a live 
 | GET | `/readyz` | Public | Local readiness; fails during shutdown |
 | GET | `/metrics` | Optional metrics key | Prometheus exposition |
 
-Supported request fields: `model`, `messages`, `stream`, `max_tokens`, `temperature`, `stream_options.include_usage`. Messages contain a string `content` and `system`, `user` or `assistant` role. Unknown fields are rejected to avoid silently dropping parameters. This is a deliberate subset of the chat protocol: tools, images, audio, multiple choices and the Responses API are outside this service's contract.
+Supported request fields: `model`, `messages`, `stream`, `max_tokens`, `temperature`, `stream_options.include_usage`. Messages contain a string `content` and `system`, `user` or `assistant` role. Unknown fields are rejected to avoid silently dropping parameters. Tools, images, audio, multiple choices and the Responses API are not supported.
 
 Errors use `{"error":{"message":"...","type":"..."}}`. Validation returns `400`, oversized bodies `413`, body read deadlines `408`, authentication `401`, tenant limits `429` with `Retry-After`, upstream failure `502`, and gateway deadline expiry `504`. `X-Request-ID` accompanies API responses. If a committed stream fails, the gateway emits a generic error event and closes without `[DONE]`; clients must treat a missing sentinel as incomplete.
 
@@ -139,7 +125,7 @@ The response contains only the authenticated tenant's data:
 }
 ```
 
-`requests` counts admitted API calls; completion outcomes count valid chats that reached the provider. Token totals use the last reported usage snapshot once per chat, including interrupted streams if usage was already received. `usage_reported` lets clients distinguish missing upstream usage from a genuine zero. These counters are process-local, reset on restart, and are not a financial ledger. Anonymous demo mode has no usage account and returns `401` for this endpoint.
+`requests` counts admitted API calls; completion outcomes count valid chats that reached the provider. Token totals use the last reported usage snapshot once per chat, including interrupted streams if usage was already received. `usage_reported` counts responses that included usage. If an upstream omits usage or returns `null`, the gateway omits it from the completion response and leaves token counters unchanged. An explicit report of zero tokens still counts as reported usage. These counters are process-local, reset on restart, and are not a financial ledger. Anonymous demo mode has no usage account and returns `401` for this endpoint.
 
 ## Architecture
 
@@ -156,7 +142,7 @@ flowchart LR
 
 `cmd/gateway` owns startup and shutdown. `internal/config` validates environment settings. `internal/proxy` owns routing, access controls and response framing. `internal/providers` contains the mock and HTTP adapters. `internal/telemetry` owns an isolated Prometheus registry.
 
-The gateway makes **one upstream attempt per request**. It does not automatically retry a request that may already have been billed. Streams are forwarded incrementally, and disconnects close the upstream body. Readiness describes the local process; it does not send paid requests to test the model provider.
+Each request makes one upstream attempt. Retries are left to the client because a failed attempt may have been billed. A client disconnect closes the upstream stream. `/readyz` checks local readiness without calling the provider.
 
 ## Verification
 
@@ -171,7 +157,7 @@ make docker     # distroless, non-root image
 
 Tests exercise the HTTP adapter against local servers: auth forwarding, deadlines, redirects, malformed upstream responses, stream usage and truncation. Handler tests cover concurrent tenant limits, isolation, cancellation, model policy and HTTP errors. No real upstream credentials are needed. CI checks formatting, vet, race tests, reachable vulnerabilities, browser stream parsing, container build, container smoke checks and leaked secrets on pushes and pull requests.
 
-See [operations](docs/operations.md) for deployment boundaries and [the demo walkthrough](docs/demo.md) for a short presentation.
+See [operations](docs/operations.md) for deployment boundaries and [local checks](docs/demo.md) for a short presentation.
 
 ## License
 

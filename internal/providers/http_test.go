@@ -177,3 +177,44 @@ func TestHTTPTimeoutRetainsClassification(t *testing.T) {
 	require.ErrorIs(t, err, context.DeadlineExceeded)
 	require.NotContains(t, err.Error(), server.URL)
 }
+
+func TestHTTPStreamLineEndings(t *testing.T) {
+	for _, ending := range []string{"\n", "\r\n", "\r"} {
+		t.Run(strings.NewReplacer("\r", "CR", "\n", "LF").Replace(ending), func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "text/event-stream")
+				_, _ = io.WriteString(w, "\ufeffdata: {\"id\":\"s1\",\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}"+ending+ending+"data: [DONE]"+ending+ending)
+			}))
+			defer server.Close()
+			stream, err := providers.NewHTTP(server.URL, "", time.Second).ChatStream(context.Background(), providers.ChatRequest{Model: "m"})
+			require.NoError(t, err)
+			defer stream.Close()
+			chunk, err := stream.Recv()
+			require.NoError(t, err)
+			require.Equal(t, "hi", chunk.Delta)
+			_, err = stream.Recv()
+			require.ErrorIs(t, err, io.EOF)
+		})
+	}
+}
+func TestHTTPStreamRejectsChangedMetadata(t *testing.T) {
+	for _, change := range []string{`"id":"s2"`, `"model":"other"`, `"created":13`} {
+		t.Run(change, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "text/event-stream")
+				_, _ = io.WriteString(w, "data: {\"id\":\"s1\",\"model\":\"m\",\"created\":12,\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\ndata: {"+change+",\"choices\":[{\"delta\":{\"content\":\"wrong response\"}}]}\n\ndata: [DONE]\n\n")
+			}))
+			defer server.Close()
+			stream, err := providers.NewHTTP(server.URL, "", time.Second).ChatStream(context.Background(), providers.ChatRequest{Model: "m"})
+			require.NoError(t, err)
+			defer stream.Close()
+			_, err = stream.Recv()
+			require.NoError(t, err)
+			_, err = stream.Recv()
+			require.Error(t, err)
+			require.Equal(t, "s1", stream.ID())
+			require.Equal(t, "m", stream.Model())
+			require.EqualValues(t, 12, stream.Created())
+		})
+	}
+}

@@ -2,14 +2,7 @@
 // implementations.
 package providers
 
-import (
-	"context"
-	"errors"
-)
-
-// ErrModelNotSupported is returned when a provider cannot serve the requested
-// model. The caller may try the next provider.
-var ErrModelNotSupported = errors.New("model not supported by provider")
+import "context"
 
 // Message is a single chat message.
 type Message struct {
@@ -17,9 +10,7 @@ type Message struct {
 	Content string `json:"content"`
 }
 
-// ChatRequest mirrors the subset of the OpenAI chat completion request that the
-// gateway understands. Unknown fields are rejected so a silently dropped
-// parameter never changes the meaning of a request.
+// ChatRequest contains the supported text-chat parameters.
 type ChatRequest struct {
 	Model         string         `json:"model"`
 	Messages      []Message      `json:"messages"`
@@ -54,18 +45,15 @@ type ChatResponse struct {
 	Created int64    `json:"created"`
 	Model   string   `json:"model"`
 	Choices []Choice `json:"choices"`
-	Usage   Usage    `json:"usage"`
+	Usage   *Usage   `json:"usage,omitempty"`
 }
 
 // Provider is an upstream that can answer chat completion requests.
 type Provider interface {
-	// Name identifies the provider in logs, metrics and audit records.
+	// Name identifies the provider in logs and metrics.
 	Name() string
-	// Chat performs a single non-streaming completion. Implementations must
-	// honour ctx cancellation and must not retry internally; retry and
-	// failover are the caller's responsibility.
+	// Chat makes one completion attempt and respects context cancellation.
 	Chat(ctx context.Context, req ChatRequest) (*ChatResponse, error)
-	// ChatStream starts a streamed completion. Cancelling ctx must abort the
-	// upstream call so the gateway stops paying for tokens nobody reads.
+	// ChatStream opens a stream that must stop when ctx is canceled.
 	ChatStream(ctx context.Context, req ChatRequest) (ChatStream, error)
 }

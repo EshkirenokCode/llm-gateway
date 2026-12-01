@@ -23,7 +23,14 @@ type HTTP struct {
 }
 
 func NewHTTP(base, key string, timeout time.Duration) *HTTP {
-	return &HTTP{strings.TrimRight(base, "/"), key, &http.Client{Timeout: timeout, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}}
+	return &HTTP{
+		base: strings.TrimRight(base, "/"),
+		key:  key,
+		client: &http.Client{
+			Timeout:       timeout,
+			CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse },
+		},
+	}
 }
 func (p *HTTP) Name() string { return "compatible" }
 
@@ -71,7 +78,7 @@ func (p *HTTP) Chat(ctx context.Context, req ChatRequest) (*ChatResponse, error)
 	if err = json.Unmarshal(payload, &result); err != nil {
 		return nil, fmt.Errorf("invalid upstream JSON")
 	}
-	if result.ID == "" || len(result.Choices) == 0 || result.Usage.PromptTokens < 0 || result.Usage.CompletionTokens < 0 || result.Usage.TotalTokens < 0 {
+	if result.ID == "" || len(result.Choices) != 1 || !validUsage(result.Usage) {
 		return nil, fmt.Errorf("invalid upstream completion")
 	}
 	return &result, nil
@@ -89,6 +96,7 @@ func (p *HTTP) ChatStream(ctx context.Context, req ChatRequest) (ChatStream, err
 		return nil, fmt.Errorf("upstream did not return an event stream")
 	}
 	scanner := bufio.NewScanner(resp.Body)
+	scanner.Split(scanEventLine)
 	scanner.Buffer(make([]byte, 4096), 1<<20)
 	s := &httpStream{body: resp.Body, scanner: scanner, model: req.Model, created: time.Now().Unix()}
 	// Read the first event before the gateway commits its response headers.
@@ -112,6 +120,7 @@ type httpStream struct {
 	created   int64
 	first     *Chunk
 	done      bool
+	started   bool
 }
 
 func (s *httpStream) ID() string     { return s.id }
@@ -134,6 +143,10 @@ func (s *httpStream) read() (Chunk, error) {
 	eventBytes := 0
 	for s.scanner.Scan() {
 		line := s.scanner.Text()
+		if !s.started {
+			line = strings.TrimPrefix(line, "\ufeff")
+			s.started = true
+		}
 		if strings.HasPrefix(line, "data:") {
 			eventBytes += len(line) + 1
 			if eventBytes > 1<<20 {
@@ -165,8 +178,21 @@ func (s *httpStream) read() (Chunk, error) {
 			Usage *Usage          `json:"usage"`
 			Error json.RawMessage `json:"error"`
 		}
-		if json.Unmarshal([]byte(payload), &event) != nil || (len(event.Error) > 0 && string(event.Error) != "null") || (len(event.Choices) == 0 && event.Usage == nil) || len(event.Choices) > 1 {
+		if err := json.Unmarshal([]byte(payload), &event); err != nil {
 			return Chunk{}, fmt.Errorf("invalid upstream stream event")
+		}
+		hasError := len(event.Error) > 0 && string(event.Error) != "null"
+		missingPayload := len(event.Choices) == 0 && event.Usage == nil
+		if hasError || missingPayload || len(event.Choices) > 1 {
+			return Chunk{}, fmt.Errorf("invalid upstream stream event")
+		}
+		if (event.ID != "" && s.id != "" && event.ID != s.id) ||
+			(event.Model != "" && s.id != "" && event.Model != s.model) ||
+			(event.Created != 0 && s.id != "" && event.Created != s.created) {
+			return Chunk{}, fmt.Errorf("upstream stream metadata changed")
+		}
+		if !validUsage(event.Usage) {
+			return Chunk{}, fmt.Errorf("invalid upstream usage")
 		}
 		if event.ID != "" {
 			s.id = event.ID
@@ -178,9 +204,7 @@ func (s *httpStream) read() (Chunk, error) {
 			s.created = event.Created
 		}
 		c := Chunk{Usage: event.Usage}
-		if c.Usage != nil && (c.Usage.PromptTokens < 0 || c.Usage.CompletionTokens < 0 || c.Usage.TotalTokens < 0) {
-			return Chunk{}, fmt.Errorf("invalid upstream usage")
-		}
+
 		if len(event.Choices) > 0 {
 			c.Delta = event.Choices[0].Delta.Content
 			c.FinishReason = event.Choices[0].FinishReason
@@ -203,4 +227,26 @@ func upstreamFailure(err error, message string) error {
 		return fmt.Errorf("%s: %w", message, context.DeadlineExceeded)
 	}
 	return errors.New(message)
+}
+
+func validUsage(usage *Usage) bool {
+	return usage == nil || (usage.PromptTokens >= 0 && usage.CompletionTokens >= 0 && usage.TotalTokens >= 0)
+}
+
+// SSE permits CR, LF and CRLF. A trailing CR needs another read to distinguish CRLF.
+func scanEventLine(data []byte, atEOF bool) (advance int, token []byte, err error) {
+	if i := bytes.IndexAny(data, "\r\n"); i >= 0 {
+		if data[i] == '\r' && i+1 == len(data) && !atEOF {
+			return 0, nil, nil
+		}
+		advance = i + 1
+		if data[i] == '\r' && i+1 < len(data) && data[i+1] == '\n' {
+			advance++
+		}
+		return advance, data[:i], nil
+	}
+	if atEOF && len(data) > 0 {
+		return len(data), data, nil
+	}
+	return 0, nil, nil
 }

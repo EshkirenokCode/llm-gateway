@@ -27,11 +27,11 @@
     <main>
       <div class="intro">
         <div>
-          <div class="eyebrow">One endpoint. Your infrastructure.</div>
-          <h1>A clearer route to models.</h1>
+          <div class="eyebrow">Text chat API</div>
+          <h1>Test a chat request.</h1>
           <p>
-            A small gateway with the essentials in place. Send a request, watch
-            the stream, and inspect what came back.
+            Send a message to the configured model. Choose a streamed or JSON
+            response and check its timing and token usage.
           </p>
           <p class="hint mode-note">
             {{if eq .Provider "mock"}}Local demo · echoes your prompt · no
@@ -40,7 +40,7 @@
           </p>
         </div>
         <div class="edition">
-          GATEWAY PLAYGROUND / 01<br />GO · HTTP · SERVER-SENT EVENTS
+          LLM GATEWAY<br />GO · HTTP · SERVER-SENT EVENTS
         </div>
       </div>
       <div class="workspace">
@@ -101,10 +101,9 @@
           <div class="messages" id="messages" role="log" aria-live="polite">
             <div class="empty" id="empty">
               <div class="empty-icon" aria-hidden="true">[ ↗ ]</div>
-              <h2>Make your first request.</h2>
+              <h2>No requests yet</h2>
               <p>
-                Your model response will appear here.<br />Start with a prompt
-                below.
+                Send a message to start a conversation.
               </p>
               <div class="suggestions">
                 <button
@@ -161,7 +160,7 @@
         </div>
       </div>
       <footer>
-        <span id="status-text" role="status">Ready when you are.</span
+        <span id="status-text" role="status">Ready.</span
         ><span>Keys and conversation are never saved by this page.</span>
       </footer>
     </main>

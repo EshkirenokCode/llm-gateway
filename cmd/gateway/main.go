@@ -38,8 +38,7 @@ func main() {
 	}
 
 	if err := run(); err != nil {
-		// The logger may not exist yet when configuration fails, so report the
-		// fatal error on stderr and exit non-zero.
+		// Configuration errors occur before the logger is initialized.
 		fmt.Fprintf(os.Stderr, "fatal: %v\n", err)
 		os.Exit(1)
 	}
@@ -87,9 +86,7 @@ func probe() error {
 	return nil
 }
 
-// run wires the dependencies together and blocks until the process is asked to
-// terminate. Keeping it separate from main means every failure path can return
-// an error instead of calling os.Exit, which would skip deferred cleanup.
+// run starts the server and drains active requests on SIGINT or SIGTERM.
 func run() error {
 	cfg, err := config.Load()
 	if err != nil {
@@ -130,8 +127,7 @@ func run() error {
 		MaxHeaderBytes:    32 << 10,
 	}
 
-	// ListenAndServe blocks, so it runs in its own goroutine and reports a
-	// startup failure back over a buffered channel.
+	// Report listener failures while waiting for shutdown signals.
 	serveErr := make(chan error, 1)
 	go func() {
 		logger.Info("http server listening", "addr", cfg.HTTPAddr, "version", version, "provider", provider.Name())

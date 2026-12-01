@@ -1,11 +1,23 @@
-# A two-minute walkthrough
+# Local checks
 
-1. Start `go run ./cmd/gateway`, then open http://localhost:8080. Explain that the mock makes the service demonstrable without external credentials.
-2. Send a prompt with streaming enabled. Show the incremental reply, request ID, round-trip time and usage. The mock echoes text; it is not a model.
-3. Turn streaming off and send another prompt. The same endpoint returns a normal JSON completion.
-4. Run the example curl request from the README to show that the UI is a client of the public API.
-5. Send a request with a model outside `GATEWAY_MODELS` and show the structured 400 error.
-6. Start the Compose stack and send several requests. Open Grafana's LLM Gateway dashboard to inspect latency, token throughput and stream outcomes.
-7. Explain tenant keys, process-local request limits, cancellation and the decision to make only one upstream attempt. Describe distributed budgets as an explicit deployment boundary rather than an implemented feature.
+Start the mock provider:
 
-For a live model demonstration, configure a compatible upstream and tenant key before presenting. Check its availability and provider spending limits in advance. Never show environment contents or paste a real upstream key into the playground.
+```sh
+go run ./cmd/gateway
+```
+
+Open http://localhost:8080 and send a message. The mock echoes the last user message. The page shows the response, request ID, elapsed time and estimated token usage. Disable streaming to check the JSON response path.
+
+The same request works without the browser:
+
+```sh
+curl http://localhost:8080/v1/chat/completions \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"demo-model","messages":[{"role":"user","content":"hello"}]}'
+```
+
+Add `"stream":true` to receive SSE events. A completed stream ends with `data: [DONE]`. A request for a model outside `GATEWAY_MODELS` returns `400`.
+
+For monitoring, start the Compose stack from the README and send a few requests. Open Grafana's LLM Gateway dashboard to check request counts and token metrics. For an automated container check, run `python3 tests/container_smoke.py` against a running mock gateway.
+
+To test a real model, set the upstream URL, model ID and tenant key as described in the README. Use the tenant key in the playground, keeping the upstream key on the server.

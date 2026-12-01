@@ -1,4 +1,4 @@
-// Package proxy exposes the OpenAI-compatible HTTP surface of the gateway.
+// Package proxy handles client requests, authentication and response framing.
 package proxy
 
 import (
@@ -22,8 +22,7 @@ import (
 	"github.com/EshkirenokCode/llm-gateway/internal/telemetry"
 )
 
-// maxRequestBody caps the request body. Prompts are text, so a megabyte is
-// generous; without a cap a single client could exhaust the server's memory.
+// maxRequestBody limits each chat payload to 1 MiB.
 const maxRequestBody = 1 << 20
 
 // Handler serves chat completion requests by forwarding them to a provider.
@@ -49,8 +48,7 @@ func NewHandler(provider providers.Provider, logger *slog.Logger, metrics *telem
 	return &Handler{provider: provider, logger: logger, metrics: metrics, health: health}
 }
 
-// Routes returns the router with the gateway's endpoints mounted. Probes and
-// metrics are not instrumented: they would drown the real traffic in noise.
+// Routes instruments API calls but excludes probes, static files and metrics.
 func (h *Handler) Routes() http.Handler {
 	r := chi.NewRouter()
 
@@ -120,7 +118,7 @@ func (h *Handler) chatCompletions(w http.ResponseWriter, r *http.Request) {
 	upstream := time.Since(start)
 	var usage *providers.Usage
 	if resp != nil {
-		usage = &resp.Usage
+		usage = resp.Usage
 	}
 	h.recordTenantCompletion(r, err == nil, usage)
 	if err != nil {
@@ -130,7 +128,9 @@ func (h *Handler) chatCompletions(w http.ResponseWriter, r *http.Request) {
 	}
 
 	h.metrics.ObserveUpstream(h.provider.Name(), "success", upstream)
-	h.metrics.ObserveTokens(h.provider.Name(), req.Model, resp.Usage.PromptTokens, resp.Usage.CompletionTokens)
+	if resp.Usage != nil {
+		h.metrics.ObserveTokens(h.provider.Name(), req.Model, resp.Usage.PromptTokens, resp.Usage.CompletionTokens)
+	}
 	writeJSON(w, http.StatusOK, resp)
 	h.metrics.ObserveOverhead(time.Since(totalStart), upstream)
 }

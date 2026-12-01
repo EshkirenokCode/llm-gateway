@@ -80,7 +80,7 @@ func (m *Mock) Chat(ctx context.Context, req ChatRequest) (*ChatResponse, error)
 			Message:      Message{Role: "assistant", Content: reply},
 			FinishReason: finish,
 		}},
-		Usage: Usage{
+		Usage: &Usage{
 			PromptTokens:     promptTokens,
 			CompletionTokens: completionTokens,
 			TotalTokens:      promptTokens + completionTokens,
@@ -97,9 +97,7 @@ func lastUserMessage(messages []Message) string {
 	return ""
 }
 
-// estimateTokens is a rough stand-in for a real tokenizer: roughly one token
-// per four characters. Good enough for a fake upstream, and deliberately not
-// used for billing real providers, which report their own counts.
+// estimateTokens is used only by the mock. HTTP providers supply their own usage.
 func estimateTokens(s string) int {
 	fields := len(strings.Fields(s))
 	if fields == 0 {

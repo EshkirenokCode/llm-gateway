@@ -125,7 +125,7 @@ func TestModelsMetricsAndTimeout(t *testing.T) {
 	require.Equal(t, "enabled", models.Data[0].ID)
 	page := request(h, "/", "", "")
 	require.Equal(t, 200, page.Code)
-	require.Contains(t, page.Body.String(), "A clearer route to models.")
+	require.Contains(t, page.Header().Get("Content-Type"), "text/html")
 }
 func TestStreamErrorIsNotSuccessful(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

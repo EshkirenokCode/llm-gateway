@@ -120,3 +120,32 @@ func TestTenantUsageKeepsLastReportedTokensOnStreamFailure(t *testing.T) {
 	require.EqualValues(t, 3, usage.Totals.CompletionTokens)
 	require.Zero(t, usage.Totals.Completions)
 }
+
+func TestUsageDistinguishesMissingAndZeroUpstreamCounts(t *testing.T) {
+	for _, tc := range []struct {
+		name, suffix string
+		reported     int64
+	}{
+		{"omitted", "", 0},
+		{"null", `,"usage":null`, 0},
+		{"explicit zero", `,"usage":{"prompt_tokens":0,"completion_tokens":0,"total_tokens":0}`, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`{"id":"c1","model":"m","choices":[{"message":{"role":"assistant","content":"hello"},"finish_reason":"stop"}]` + tc.suffix + `}`))
+			}))
+			defer upstream.Close()
+			h := configured(t, proxy.Options{Tenants: []proxy.Tenant{{Name: "one", Key: tenantKey, RPM: 10, Concurrency: 1}}}, providers.NewHTTP(upstream.URL, "", time.Second))
+			w := request(h, "/v1/chat/completions", tenantKey, `{"model":"m","messages":[{"role":"user","content":"hi"}]}`)
+			require.Equal(t, 200, w.Code)
+			usage := readUsage(t, h, tenantKey)
+			require.EqualValues(t, 1, usage.Totals.Completions)
+			require.EqualValues(t, tc.reported, usage.Totals.UsageReported)
+			var payload map[string]any
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &payload))
+			_, present := payload["usage"]
+			require.Equal(t, tc.reported == 1, present)
+		})
+	}
+}

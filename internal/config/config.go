@@ -1,6 +1,4 @@
-// Package config loads and validates the gateway configuration from the
-// environment. Configuration is read once at startup; an invalid value is a
-// fatal error, so the process never runs in a half-configured state.
+// Package config loads and validates environment settings at startup.
 package config
 
 import (
@@ -30,8 +28,7 @@ type Config struct {
 	HTTPAddr string `env:"GATEWAY_HTTP_ADDR" envDefault:":8080"`
 	// LogLevel is one of debug, info, warn, error.
 	LogLevel string `env:"GATEWAY_LOG_LEVEL" envDefault:"info"`
-	// ReadHeaderTimeout bounds how long a client may take to send request
-	// headers. It is the cheapest defence against Slowloris-style attacks.
+	// ReadHeaderTimeout limits how long a client may take to send headers.
 	ReadHeaderTimeout time.Duration `env:"GATEWAY_READ_HEADER_TIMEOUT" envDefault:"10s"`
 	// ShutdownTimeout bounds how long in-flight requests may finish after a
 	// termination signal before the server is closed forcefully.

@@ -1,8 +1,10 @@
 # Operations
 
-## Deployment boundary
+## Deployment
 
-This release is a single-process gateway for text chat. Build with Go 1.27.4 or newer, which includes security fixes missing from earlier patch releases. CI reads its compiler version from `go.mod`; the container builder uses the same patched release. Run `make vuln` after dependency or compiler updates. Deploy behind a TLS reverse proxy. Keep Prometheus and Grafana on a private network, replace Grafana's demo password, and set `GATEWAY_METRICS_KEY` if exposing the metrics route. If using that key, configure matching Prometheus bearer authentication; the demo scrape configuration intentionally has none.
+Build with Go 1.27.4 or newer. CI reads the compiler version from `go.mod`; Docker uses the same version. Run `make vuln` after dependency or compiler updates.
+
+Deploy behind a TLS reverse proxy. Keep Prometheus and Grafana on a private network, replace Grafana's demo password, and set `GATEWAY_METRICS_KEY` if exposing the metrics route. If using that key, configure matching Prometheus bearer authentication; the demo scrape configuration intentionally has none.
 
 The playground, model IDs, provider mode and health endpoints are public. Restrict `/` at the reverse proxy if these details should be private. No CORS headers are enabled. Tenant credentials belong in a secret store or deployment environment, never in committed configuration. Rotate them by replacing the environment and restarting the service.
 
@@ -14,7 +16,7 @@ Back up existing monitoring volumes before upgrading Prometheus or Grafana image
 
 Requests are limited to 1 MiB, headers to 32 KiB, upstream JSON to 8 MiB and each upstream stream event (including all its data lines) to 1 MiB. Header reads, body reads, idle connections, upstream requests and shutdown all have deadlines. There is no application queue: a saturated tenant receives 429 immediately.
 
-Request and concurrency limits are process-local. Multiple replicas do not share quota state. Restarting clears counters. Do not present these controls as durable budgets or exactly-once execution. The gateway does not persist request bodies, token records or audit logs. `/v1/usage` exposes only the authenticated tenant's in-memory totals and quota snapshot; it does not consume a request or concurrency slot. A saturated tenant can still inspect it. Lifetime totals survive minute-window resets but not process restarts. Token metrics come from upstream usage; a disconnected stream may not deliver final counts. Mock token counts are estimates.
+Request and concurrency limits are process-local. Multiple replicas do not share quota state. Restarting clears counters. The gateway does not persist request bodies, token records or audit logs. `/v1/usage` exposes only the authenticated tenant's in-memory totals and quota snapshot; it does not consume a request or concurrency slot. A saturated tenant can still inspect it. Lifetime totals survive minute-window resets but not process restarts. Token metrics use upstream usage reports. Missing or null usage does not count as a report of zero tokens. Interrupted streams retain the last received usage snapshot. Mock token counts are estimates.
 
 Financial billing, durable budgets, distributed rate limits, idempotency, automatic failover and circuit breakers are not part of this release. Keep provider-side spend limits enabled. Clients should decide whether retrying a failed attempt is safe. A successful HTTP status on a stream only means streaming started; require the `[DONE]` sentinel for success.
 
