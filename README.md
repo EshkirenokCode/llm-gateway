@@ -1,20 +1,20 @@
 # llm-gateway
 
-A Go service that forwards text chat requests to an OpenAI-compatible upstream. It authenticates applications with separate keys, limits requests per tenant, and exports token and latency metrics to Prometheus.
+[![CI](https://github.com/EshkirenokCode/llm-gateway/actions/workflows/ci.yml/badge.svg)](https://github.com/EshkirenokCode/llm-gateway/actions/workflows/ci.yml)
 
-The binary includes a browser playground and a local mock provider. Upstream credentials stay on the server.
+A Go gateway for text chat APIs. Each application gets its own bearer key and request limits. The gateway forwards JSON or streamed responses, records reported token usage, and exports Prometheus metrics.
 
-<img src="docs/playground.jpg" alt="Gateway playground showing a streamed mock response" width="960">
+The binary includes a browser playground. A local mock lets you run it without provider credentials.
 
-## Try it
+## Run locally
 
-Requires Go 1.27.4 or newer. No database, frontend build step or external account is needed.
+Requires Go 1.27.4 or newer.
 
 ```sh
 go run ./cmd/gateway
 ```
 
-Open **http://localhost:8080**. The default `mock` provider echoes your prompt locally; it does not generate model answers or make paid requests. The playground supports streaming, cancellation, conversation history and request statistics. Keys and history stay in page memory. Changing models clears conversation context.
+Open http://localhost:8080. The default `mock` provider echoes your message without calling an external service.
 
 ```sh
 curl http://localhost:8080/v1/chat/completions \
@@ -22,9 +22,17 @@ curl http://localhost:8080/v1/chat/completions \
   -d '{"model":"demo-model","messages":[{"role":"user","content":"hello"}]}'
 ```
 
-For a streamed response, add `"stream": true`. To receive token counts in the stream, also add `"stream_options": {"include_usage": true}`.
+Add `"stream": true` for SSE. The playground supports both response modes, cancellation, and a JSON view of the last request. It keeps the tenant key and conversation in page memory.
 
-### With monitoring
+<img src="docs/playground.jpg" alt="Chat playground with a completed request and request statistics" width="960">
+
+## Connect a provider
+
+Set `GATEWAY_PROVIDER=compatible`, the upstream base URL, enabled model IDs and tenant credentials. Upstream keys stay on the server. See [configuration](docs/configuration.md) for a complete example and all environment variables.
+
+The API supports string-content messages with `system`, `user` and `assistant` roles. It does not support tools, images, audio, multiple choices or the Responses API. [API reference](docs/api.md) describes request parameters, errors, streaming and tenant usage.
+
+## Run with monitoring
 
 ```sh
 docker compose -f deploy/docker-compose.yml up -d --build
@@ -36,128 +44,32 @@ docker compose -f deploy/docker-compose.yml up -d --build
 | Prometheus | http://localhost:9090 |
 | Grafana | http://localhost:3000 |
 
-Grafana starts with a provisioned dashboard and local demo credentials `admin` / `admin`. Published ports bind to loopback. Stop with `docker compose -f deploy/docker-compose.yml down`; add `-v` only to discard monitoring data.
+Compose starts the mock provider and provisions the Grafana dashboard. Its demo login is `admin` / `admin`. All published ports bind to loopback.
 
-## Connect an upstream
+Stop the stack with `docker compose -f deploy/docker-compose.yml down`. Add `-v` to discard monitoring data.
 
-The upstream must implement text-only `/chat/completions`, including SSE for streaming. Its base URL includes the API prefix, such as `/v1`. For example, with a local compatible model server already running:
+## Request handling
 
-```sh
-export GATEWAY_PROVIDER=compatible
-export GATEWAY_UPSTREAM_URL=http://127.0.0.1:11434/v1
-export GATEWAY_MODELS=your-installed-model
-# Generate the gateway tenant key; keep the output private.
-export TENANT_KEY="$(openssl rand -hex 32)"
-export GATEWAY_TENANTS="[{\"name\":\"portfolio\",\"key\":\"$TENANT_KEY\",\"rpm\":60,\"concurrency\":4}]"
-# If the upstream requires authentication:
-# export GATEWAY_UPSTREAM_KEY=...
-go run ./cmd/gateway
-```
+A request passes through tenant authentication, request and concurrency limits, validation and the model allowlist before reaching the provider. Each request makes one upstream attempt. The gateway does not retry a call that may already have been billed.
 
-Enter `TENANT_KEY` in the playground or pass `Authorization: Bearer <tenant-key>` in your client. The upstream key stays on the server. Compatible mode refuses to start without valid tenant configuration. `.env.example` documents the settings; the binary does not load `.env` files automatically.
+Disconnecting a client cancels the upstream call. Deadlines and size limits bound request bodies, upstream JSON and stream events. Tenant keys, prompts and responses are excluded from logs.
 
-Compose starts the mock provider. To connect a live upstream, pass the upstream and tenant variables in `gateway.environment`; `127.0.0.1` inside its container refers to that container, not the host.
+Token totals and request limits are process-local and reset on restart. They are not durable billing records or shared quotas across replicas. [Operations](docs/operations.md) covers deployment, metrics and shutdown behavior.
 
-## API
-
-| Method | Path | Access | Purpose |
-| --- | --- | --- | --- |
-| GET | `/` | Public | Playground; exposes enabled model IDs and provider mode |
-| POST | `/v1/chat/completions` | Tenant key when configured | Text chat |
-| GET | `/v1/usage` | Tenant key required | Own token totals, request counts and remaining quota |
-| GET | `/v1/models` | Tenant key when configured | Enabled models |
-| GET | `/healthz` | Public | Process liveness and build version |
-| GET | `/readyz` | Public | Local readiness; fails during shutdown |
-| GET | `/metrics` | Optional metrics key | Prometheus exposition |
-
-Supported request fields: `model`, `messages`, `stream`, `max_tokens`, `temperature`, `stream_options.include_usage`. Messages contain a string `content` and `system`, `user` or `assistant` role. Unknown fields are rejected to avoid silently dropping parameters. Tools, images, audio, multiple choices and the Responses API are not supported.
-
-Errors use `{"error":{"message":"...","type":"..."}}`. Validation returns `400`, oversized bodies `413`, body read deadlines `408`, authentication `401`, tenant limits `429` with `Retry-After`, upstream failure `502`, and gateway deadline expiry `504`. `X-Request-ID` accompanies API responses. If a committed stream fails, the gateway emits a generic error event and closes without `[DONE]`; clients must treat a missing sentinel as incomplete.
-
-## Configuration
-
-| Variable | Default | Meaning |
-| --- | --- | --- |
-| `GATEWAY_PROVIDER` | `mock` | `mock` or `compatible` |
-| `GATEWAY_UPSTREAM_URL` | empty | Compatible API base URL |
-| `GATEWAY_UPSTREAM_KEY` | empty | Upstream bearer credential, if needed |
-| `GATEWAY_MODELS` | `demo-model` | Comma-separated model allowlist |
-| `GATEWAY_TENANTS` | empty | JSON array of `{name,key,rpm,concurrency}` |
-| `GATEWAY_METRICS_KEY` | empty | Optional bearer key for `/metrics` |
-| `GATEWAY_HTTP_ADDR` | `:8080` | Listen address |
-| `GATEWAY_LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` |
-| `GATEWAY_REQUEST_TIMEOUT` | `60s` | Total API deadline, including streaming |
-| `GATEWAY_READ_HEADER_TIMEOUT` | `10s` | Header read deadline |
-| `GATEWAY_SHUTDOWN_TIMEOUT` | `15s` | Drain deadline |
-
-Tenant names and keys must be unique, keys at least 24 characters long with printable ASCII and no whitespace, and both limits positive. Admitted model-list and chat requests, including rejected chat payloads, consume the tenant's request allowance. `/v1/usage` requires a valid tenant key but consumes no quota and remains available when the tenant is busy or rate-limited. Fixed one-minute windows begin with the tenant's first request; concurrency slots are released on every exit path. Limits live in memory, apply per process and reset on restart. They are request controls, not financial budgets. Rate-limit responses report the remaining window in `Retry-After`; concurrency saturation suggests a one-second retry.
-
-## Inspect tenant usage
+## Development
 
 ```sh
-curl http://localhost:8080/v1/usage \
-  -H "Authorization: Bearer $TENANT_KEY"
-```
-
-The response contains only the authenticated tenant's data:
-
-```json
-{
-  "tenant": "portfolio",
-  "since": "2026-11-24T00:00:00Z",
-  "totals": {
-    "requests": 2,
-    "rate_limited": 0,
-    "completions": 2,
-    "failed": 0,
-    "canceled": 0,
-    "usage_reported": 2,
-    "prompt_tokens": 12,
-    "completion_tokens": 30
-  },
-  "limits": {
-    "requests_per_minute": 60,
-    "requests_remaining": 58,
-    "window_resets_at": "2026-11-24T00:01:00Z",
-    "concurrency": 4,
-    "in_flight": 0
-  }
-}
-```
-
-`requests` counts admitted API calls; completion outcomes count valid chats that reached the provider. Token totals use the last reported usage snapshot once per chat, including interrupted streams if usage was already received. `usage_reported` counts responses that included usage. If an upstream omits usage or returns `null`, the gateway omits it from the completion response and leaves token counters unchanged. An explicit report of zero tokens still counts as reported usage. These counters are process-local, reset on restart, and are not a financial ledger. Anonymous demo mode has no usage account and returns `401` for this endpoint.
-
-## Architecture
-
-```mermaid
-flowchart LR
-    C[Application / playground] --> A[Tenant auth + limits]
-    A --> V[Validation + model allowlist]
-    V --> P[Provider interface]
-    P --> M[Local mock]
-    P --> U[Compatible HTTP upstream]
-    V --> T[Prometheus metrics]
-    T --> G[Grafana]
-```
-
-`cmd/gateway` owns startup and shutdown. `internal/config` validates environment settings. `internal/proxy` owns routing, access controls and response framing. `internal/providers` contains the mock and HTTP adapters. `internal/telemetry` owns an isolated Prometheus registry.
-
-Each request makes one upstream attempt. Retries are left to the client because a failed attempt may have been billed. A client disconnect closes the upstream stream. `/readyz` checks local readiness without calling the provider.
-
-## Verification
-
-```sh
-make test       # race detector and all tests
-make test-web   # browser stream reader tests (Node.js 22+)
-make vuln       # reachable vulnerability scan (requires network access)
+make test       # Go tests with the race detector
+make test-web   # browser stream parser tests, requires Node.js 22+
 make lint       # go vet
+make vuln       # vulnerability scan, requires network access
 make build      # bin/gateway
-make docker     # distroless, non-root image
+make docker     # non-root runtime image
 ```
 
-Tests exercise the HTTP adapter against local servers: auth forwarding, deadlines, redirects, malformed upstream responses, stream usage and truncation. Handler tests cover concurrent tenant limits, isolation, cancellation, model policy and HTTP errors. No real upstream credentials are needed. CI checks formatting, vet, race tests, reachable vulnerabilities, browser stream parsing, container build, container smoke checks and leaked secrets on pushes and pull requests.
+Tests use local HTTP servers to check upstream errors, cancellation, deadlines and stream parsing. CI also builds the container and checks its HTTP endpoints. See [local checks](docs/demo.md) for manual verification.
 
-See [operations](docs/operations.md) for deployment boundaries and [local checks](docs/demo.md) for a short presentation.
+The code is split between `cmd/gateway` for startup and shutdown, `internal/proxy` for HTTP and tenant controls, `internal/providers` for upstream adapters, and `internal/telemetry` for metrics. `internal/config` validates startup settings.
 
 ## License
 

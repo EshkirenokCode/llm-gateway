@@ -1,6 +1,7 @@
 import { readCompletionStream } from "./sse.mjs";
 
 const $ = (id) => document.getElementById(id);
+const emptyState = $("empty").cloneNode(true);
 let history = [],
   controller = null;
 async function health() {
@@ -42,25 +43,25 @@ function metric(id, value, unit = "") {
     el.append(small);
   }
 }
-$("model").onchange = () => {
+function clearConversation(status) {
   history = [];
-  $("messages").replaceChildren();
-  $("status-text").textContent = "Model changed · conversation cleared.";
-};
+  $("messages").replaceChildren(emptyState.cloneNode(true));
+  for (const id of ["latency", "ttft", "usage", "http-status"]) metric(id, "—");
+  $("request-preview").textContent = "Send a request to inspect its JSON body.";
+  $("status-text").textContent = status;
+}
+$("model").onchange = () =>
+  clearConversation("Model changed. Conversation cleared.");
 $("stop").onclick = () => controller?.abort();
 $("clear").onclick = () => {
-  if (controller) return;
-  history = [];
-  $("messages").replaceChildren();
-  $("status-text").textContent = "Conversation cleared.";
+  if (!controller) clearConversation("Conversation cleared.");
 };
-document.querySelectorAll("[data-prompt]").forEach(
-  (b) =>
-    (b.onclick = () => {
-      $("prompt").value = b.dataset.prompt;
-      $("prompt").focus();
-    }),
-);
+$("messages").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-prompt]");
+  if (!button || controller) return;
+  $("prompt").value = button.dataset.prompt;
+  $("prompt").focus();
+});
 $("prompt").addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
     e.preventDefault();
@@ -105,6 +106,7 @@ $("form").onsubmit = async (e) => {
       max_tokens: max,
     };
     if (streaming) body.stream_options = { include_usage: true };
+    $("request-preview").textContent = JSON.stringify(body, null, 2);
     const r = await fetch("/v1/chat/completions", {
       method: "POST",
       headers,

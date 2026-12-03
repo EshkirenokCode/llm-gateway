@@ -36,7 +36,7 @@ a {
   color: inherit;
 }
 header {
-  height: 88px;
+  height: 68px;
   border-bottom: 1px solid var(--line);
   display: flex;
   align-items: center;
@@ -50,16 +50,6 @@ header {
   font-weight: 750;
   letter-spacing: -0.6px;
   font-size: 20px;
-}
-.mark {
-  width: 32px;
-  height: 32px;
-  display: grid;
-  place-items: center;
-  color: var(--paper);
-  background: var(--ink);
-  border-radius: 8px;
-  font-family: monospace;
 }
 .header-right {
   display: flex;
@@ -87,15 +77,7 @@ header {
 main {
   max-width: 1440px;
   margin: auto;
-  padding: 44px 5vw 28px;
-}
-.eyebrow {
-  font:
-    11px ui-monospace,
-    monospace;
-  color: var(--accent);
-  letter-spacing: 1.8px;
-  text-transform: uppercase;
+  padding: 30px 5vw 24px;
 }
 .intro {
   display: flex;
@@ -105,25 +87,17 @@ main {
   margin-bottom: 32px;
 }
 h1 {
-  font-size: clamp(36px, 4vw, 56px);
+  font-size: clamp(28px, 3vw, 36px);
   line-height: 1.08;
   font-weight: 550;
-  letter-spacing: -2.6px;
-  margin: 13px 0 14px;
+  letter-spacing: -1px;
+  margin: 0 0 10px;
 }
 .intro p {
   color: var(--muted);
   max-width: 530px;
   margin: 0;
   font-size: 15px;
-}
-.edition {
-  font:
-    11px/1.8 ui-monospace,
-    monospace;
-  text-align: right;
-  color: var(--muted);
-  white-space: nowrap;
 }
 .workspace {
   display: grid;
@@ -258,13 +232,6 @@ textarea:focus {
   justify-content: center;
   align-items: center;
   text-align: center;
-}
-.empty-icon {
-  font:
-    28px ui-monospace,
-    monospace;
-  color: #84927e;
-  margin-bottom: 15px;
 }
 .empty h2 {
   font-weight: 500;
@@ -416,8 +383,7 @@ footer {
   header {
     height: 68px;
   }
-  .header-right a,
-  .edition {
+  .header-right a {
     display: none;
   }
   main {
@@ -486,4 +452,28 @@ footer {
 }
 .prompt-label {
   margin: 0 0 7px;
+}
+
+.request-details {
+  margin-top: 20px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fafbf7;
+}
+.request-details summary {
+  padding: 12px 16px;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+}
+.request-details pre {
+  margin: 0;
+  padding: 0 16px 16px;
+  overflow: auto;
+  max-height: 320px;
+  font:
+    12px/1.6 ui-monospace,
+    monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }

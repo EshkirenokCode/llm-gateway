@@ -9,9 +9,7 @@
   </head>
   <body>
     <header>
-      <div class="brand">
-        <span class="mark" aria-hidden="true">↗</span>llm-gateway
-      </div>
+      <div class="brand">llm-gateway</div>
       <div class="header-right">
         <span class="badge offline" id="health"
           ><span class="dot"></span
@@ -20,27 +18,19 @@
           href="https://github.com/EshkirenokCode/llm-gateway"
           target="_blank"
           rel="noopener noreferrer"
-          >Source code ↗</a
+          >Source code</a
         >
       </div>
     </header>
     <main>
       <div class="intro">
         <div>
-          <div class="eyebrow">Text chat API</div>
-          <h1>Test a chat request.</h1>
-          <p>
-            Send a message to the configured model. Choose a streamed or JSON
-            response and check its timing and token usage.
-          </p>
+          <h1>Chat playground</h1>
+          <p>Send a chat request and inspect the response.</p>
           <p class="hint mode-note">
-            {{if eq .Provider "mock"}}Local demo · echoes your prompt · no
-            external calls{{else}}Live upstream · provider charges may
-            apply{{end}}
+            {{if eq .Provider "mock"}}Mock provider. Messages are echoed
+            locally.{{else}}Live provider. Requests may incur charges.{{end}}
           </p>
-        </div>
-        <div class="edition">
-          LLM GATEWAY<br />GO · HTTP · SERVER-SENT EVENTS
         </div>
       </div>
       <div class="workspace">
@@ -81,39 +71,21 @@
               ><span class="method">POST</span><br />/v1/chat/completions</code
             >
             <p class="hint">Provider: <strong>{{.Provider}}</strong></p>
-            {{if eq .Provider "mock"}}
-            <p class="hint key-note">
-              Local demo · replies echo your prompt.<br />No external calls or
-              charges.
-            </p>
-            {{else}}
-            <p class="hint key-note">
-              Live upstream · provider charges may apply.
-            </p>
-            {{end}}
           </div>
         </aside>
         <section class="conversation" aria-label="Chat playground">
           <div class="toolbar">
-            <span>Playground <span class="tag">CHAT COMPLETIONS</span></span
-            ><button class="quiet" id="clear">Clear conversation ↺</button>
+            <span>Conversation</span
+            ><button class="quiet" id="clear">Clear</button>
           </div>
           <div class="messages" id="messages" role="log" aria-live="polite">
             <div class="empty" id="empty">
-              <div class="empty-icon" aria-hidden="true">[ ↗ ]</div>
               <h2>No requests yet</h2>
-              <p>
-                Send a message to start a conversation.
-              </p>
+              <p>Send a message to start a conversation.</p>
               <div class="suggestions">
-                <button
-                  data-prompt="Explain how an API gateway works in three sentences."
-                >
-                  Explain API gateways ↗</button
-                ><button
-                  data-prompt="Write a short health-check checklist for a Go service."
-                >
-                  A service checklist ↗
+                <button data-prompt="hello">Send hello</button
+                ><button data-prompt="What does an API gateway do?">
+                  Ask about gateways
                 </button>
               </div>
             </div>
@@ -134,13 +106,17 @@
                   Stop
                 </button>
                 <button class="send" id="send" type="submit">
-                  Send request ↗
+                  Send request
                 </button>
               </div>
             </div>
           </form>
         </section>
       </div>
+      <details class="request-details">
+        <summary>Last request JSON</summary>
+        <pre id="request-preview">Send a request to inspect its JSON body.</pre>
+      </details>
       <div class="stats" aria-label="Last request statistics">
         <div class="stat">
           <div class="label">Round-trip time</div>
